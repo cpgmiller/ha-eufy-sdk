@@ -164,6 +164,55 @@ class RenderTest(unittest.TestCase):
                 render_map_png(snap, scale=8, rotation=rotation).startswith(b"\x89PNG")
             )
 
+    def test_no_go_zone_and_wall_are_drawn(self):
+        # A no-go zone over world cells (1..2, 1) and a wall along world row 0.
+        zones = {
+            "noGoZones": [
+                {
+                    "corners": [
+                        {"x": 5, "y": 5},
+                        {"x": 15, "y": 5},
+                        {"x": 15, "y": 5.1},
+                        {"x": 5, "y": 5.1},
+                    ]
+                }
+            ],
+            "noMopZones": [],
+            "virtualWalls": [{"from": {"x": 0, "y": 0}, "to": {"x": 15, "y": 0}}],
+        }
+        plain = render_map_png(self.snap, scale=8, labels=False)
+        snap = dict(self.snap, zones=zones)
+        drawn = render_map_png(snap, scale=8, labels=False)
+        before = Image.open(io.BytesIO(plain)).convert("RGBA")
+        after = Image.open(io.BytesIO(drawn)).convert("RGBA")
+        # World (col 1, row 1) is the top row of the image; the zone tints it red.
+        zone_px = (1 * 8 + 4, 0 * 8 + 4)
+        self.assertNotEqual(before.getpixel(zone_px), after.getpixel(zone_px))
+        r, g, _b, _ = after.getpixel(zone_px)
+        self.assertGreater(r, g)
+        # World row 0 is the bottom row; the wall line runs through it in red.
+        wall_px = (1 * 8 + 4, 1 * 8 + 4)
+        self.assertEqual(after.getpixel(wall_px)[:3], (200, 30, 30))
+
+    def test_malformed_restrictions_are_skipped(self):
+        zones = {
+            "noGoZones": [{"corners": [{"x": 1}]}, {"corners": None}, None],
+            "virtualWalls": [{"from": {"x": 0, "y": 0}}, None],
+        }
+        snap = dict(self.snap, zones=zones)
+        self.assertEqual(
+            render_map_png(snap, scale=SCALE, labels=False),
+            render_map_png(self.snap, scale=SCALE, labels=False),
+        )
+
+    def test_restrictions_follow_rotation(self):
+        zones = {"virtualWalls": [{"from": {"x": 0, "y": 0}, "to": {"x": 15, "y": 0}}]}
+        snap = dict(self.snap, zones=zones)
+        png = render_map_png(snap, scale=8, labels=False, rotation=90)
+        image = Image.open(io.BytesIO(png)).convert("RGBA")
+        # World row 0 (bottom) becomes the LEFT column after a clockwise turn.
+        self.assertEqual(image.getpixel((4, 1 * 8 + 4))[:3], (200, 30, 30))
+
     def test_markers_and_labels_draw(self):
         snap = _snapshot(pose={"x": 10, "y": 5, "theta": 157})
         png = render_map_png(snap, scale=8)

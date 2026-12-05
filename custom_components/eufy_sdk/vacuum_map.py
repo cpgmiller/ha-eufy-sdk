@@ -33,6 +33,11 @@ DOCK = (46, 160, 67, 255)
 ROBOT = (33, 99, 214, 255)
 LABEL = (20, 22, 26, 255)
 LABEL_HALO = (255, 255, 255, 230)
+NO_GO_FILL = (220, 38, 38, 70)
+NO_GO_EDGE = (200, 30, 30, 255)
+NO_MOP_FILL = (37, 99, 235, 60)
+NO_MOP_EDGE = (30, 80, 200, 255)
+WALL_LINE = (200, 30, 30, 255)
 
 # Soft, distinct room fills; a room id picks one deterministically.
 ROOM_COLOURS: tuple[tuple[int, int, int], ...] = (
@@ -171,7 +176,6 @@ def render_map_png(  # noqa: PLR0912, PLR0915 — one linear drawing pass
     image = image.resize((width * scale, height * scale), Image.Resampling.NEAREST)
     if rotation:
         image = image.transpose(_TRANSPOSE[rotation])
-    draw = ImageDraw.Draw(image)
     span_w, span_h = width * scale, height * scale
 
     turns = {
@@ -187,6 +191,9 @@ def render_map_png(  # noqa: PLR0912, PLR0915 — one linear drawing pass
         col = (x - ox) / resolution
         row = (y - oy) / resolution
         return turn((col + 0.5) * scale, (height - row - 0.5) * scale)
+
+    _draw_restrictions(image, snapshot.get("zones"), to_px, scale)
+    draw = ImageDraw.Draw(image)
 
     for dock in geometry.get("docks") or []:
         pose = dock.get("pose") or {}
@@ -232,3 +239,61 @@ def render_map_png(  # noqa: PLR0912, PLR0915 — one linear drawing pass
     out = io.BytesIO()
     image.save(out, format="PNG", optimize=True)
     return out.getvalue()
+
+
+def _points(raw: Any) -> list[tuple[float, float]] | None:
+    """World points from a list of `{x, y}`; None if any is malformed."""
+    if not isinstance(raw, list):
+        return None
+    out: list[tuple[float, float]] = []
+    for point in raw:
+        if not (
+            isinstance(point, dict)
+            and isinstance(point.get("x"), (int, float))
+            and isinstance(point.get("y"), (int, float))
+        ):
+            return None
+        out.append((point["x"], point["y"]))
+    return out
+
+
+def _draw_restrictions(
+    image: Image.Image,
+    zones: dict[str, Any] | None,
+    to_px: Any,
+    scale: int,
+) -> None:
+    """
+    Composite the restricted areas onto the drawing, under markers and labels.
+
+    No-go zones are translucent red, no-mop zones translucent blue, and virtual
+    walls solid red lines. Zones are four-cornered polygons (the app lets a zone be
+    rotated), so they are drawn as polygons rather than boxes. Every point goes
+    through `to_px`, the same flip and turn as the rest of the drawing. A zone or
+    wall with malformed points is skipped rather than guessed at.
+    """
+    if not isinstance(zones, dict):
+        return
+    overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
+    pen = ImageDraw.Draw(overlay)
+    edge = max(1, scale // 2)
+    for key, fill, outline in (
+        ("noGoZones", NO_GO_FILL, NO_GO_EDGE),
+        ("noMopZones", NO_MOP_FILL, NO_MOP_EDGE),
+    ):
+        for zone in zones.get(key) or []:
+            corners = _points((zone or {}).get("corners"))
+            if not corners or len(corners) < 3:  # noqa: PLR2004 — a polygon needs 3
+                continue
+            pen.polygon([to_px(x, y) for x, y in corners], fill=fill, outline=outline)
+            pen.line(
+                [*(to_px(x, y) for x, y in corners), to_px(*corners[0])],
+                fill=outline,
+                width=edge,
+            )
+    for wall in zones.get("virtualWalls") or []:
+        ends = _points([(wall or {}).get("from"), (wall or {}).get("to")])
+        if not ends:
+            continue
+        pen.line([to_px(x, y) for x, y in ends], fill=WALL_LINE, width=max(2, scale))
+    image.alpha_composite(overlay)
