@@ -19,7 +19,13 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
 from .api import EufySdkApiClientError
-from .const import CONF_HOST, CONF_PORT, EVENT_TYPE, SIGNAL_MAP_ROTATION
+from .const import (
+    CONF_HOST,
+    CONF_PORT,
+    EVENT_TYPE,
+    SIGNAL_MAP_REQUEST,
+    SIGNAL_MAP_ROTATION,
+)
 from .entity import EufySdkDeviceEntity, has_capability
 from .pushmap import EVENT_IMAGE_REFRESH, THUMBNAIL_EVENTS
 from .vacuum_map import render_map_png
@@ -59,6 +65,9 @@ async def async_setup_entry(
 # re-reads that device updates ask for (a clean pushes state every few seconds).
 MAP_REFRESH_INTERVAL = timedelta(minutes=5)
 MAP_MIN_REFRESH_SECS = 20.0
+# After asking the robot to resend its map, how long to wait before redrawing. The robot
+# answers within about a second; the margin covers a slow cloud relay.
+MAP_REQUEST_SETTLE_SECS = 5.0
 
 
 class EufySdkVacuumMapImage(EufySdkDeviceEntity, ImageEntity):
@@ -104,6 +113,30 @@ class EufySdkVacuumMapImage(EufySdkDeviceEntity, ImageEntity):
                 self._handle_rotation_changed,
             )
         )
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass,
+                SIGNAL_MAP_REQUEST.format(self._sn),
+                self._handle_map_request,
+            )
+        )
+        await self.async_refresh_map()
+        # A docked robot never sends its map unasked, so ask once at startup: the
+        # bridge's saved copy may predate room edits made in the vendor app.
+        self.hass.async_create_task(self.async_request_map())
+
+    @callback
+    def _handle_map_request(self) -> None:
+        """Ask the robot for its map and redraw, as the Refresh map button wants."""
+        self.hass.async_create_task(self.async_request_map())
+
+    async def async_request_map(self) -> None:
+        """Ask the robot to resend its whole map, then redraw once it has arrived."""
+        try:
+            await self.client.action(self._sn, "requestMap")
+        except EufySdkApiClientError:
+            return
+        await asyncio.sleep(MAP_REQUEST_SETTLE_SECS)
         await self.async_refresh_map()
 
     @callback

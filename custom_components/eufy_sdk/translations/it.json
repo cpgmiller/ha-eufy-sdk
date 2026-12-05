@@ -35,6 +35,9 @@
       },
       "open_lid": {
         "name": "Apri sportello"
+      },
+      "refresh_map": {
+        "name": "Aggiorna mappa"
       }
     },
     "event": {

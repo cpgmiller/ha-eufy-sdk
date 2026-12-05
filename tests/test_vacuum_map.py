@@ -220,6 +220,32 @@ class MapImageEntityTest(unittest.IsolatedAsyncioTestCase):
         client = coord.config_entry.runtime_data.client
         client.vacuum_map.assert_awaited_with(ROBOT, full=True)
 
+    async def test_request_map_asks_then_redraws(self):
+        coord = _coordinator()
+        client = coord.config_entry.runtime_data.client
+        client.action = AsyncMock(return_value=None)
+        hass = _hass()
+        entity = EufySdkVacuumMapImage(hass, coord, ROBOT)
+        entity.hass = hass
+        with (
+            patch("custom_components.eufy_sdk.image.asyncio.sleep", AsyncMock()),
+            patch.object(entity, "async_write_ha_state"),
+        ):
+            await entity.async_request_map()
+        client.action.assert_awaited_once_with(ROBOT, "requestMap")
+        client.vacuum_map.assert_awaited_with(ROBOT, full=True)
+        self.assertIsNotNone(await entity.async_image())
+
+    async def test_request_map_failure_skips_the_redraw(self):
+        coord = _coordinator()
+        client = coord.config_entry.runtime_data.client
+        client.action = AsyncMock(side_effect=EufySdkApiClientError("no action"))
+        hass = _hass()
+        entity = EufySdkVacuumMapImage(hass, coord, ROBOT)
+        entity.hass = hass
+        await entity.async_request_map()
+        client.vacuum_map.assert_not_awaited()
+
     async def test_refresh_uses_the_stored_rotation(self):
         coord = _coordinator()
         coord.config_entry.runtime_data.map_rotation[ROBOT] = 90
