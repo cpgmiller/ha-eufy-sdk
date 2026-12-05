@@ -35,6 +35,9 @@
       },
       "open_lid": {
         "name": "Open lid"
+      },
+      "refresh_map": {
+        "name": "Refresh map"
       }
     },
     "event": {

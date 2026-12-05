@@ -7,9 +7,10 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.components.button import ButtonDeviceClass, ButtonEntity
 from homeassistant.const import EntityCategory
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 from . import presets
-from .const import DOMAIN
+from .const import DOMAIN, SIGNAL_MAP_REQUEST
 from .entity import EufySdkDeviceEntity, has_capability
 
 if TYPE_CHECKING:
@@ -71,6 +72,11 @@ async def async_setup_entry(
         EufySdkOpenLidButton(coordinator, sn)
         for sn, dev in coordinator.data.items()
         if has_capability(dev, "smart_drop")
+    )
+    entities.extend(
+        EufySdkRefreshMapButton(coordinator, sn)
+        for sn, dev in coordinator.data.items()
+        if has_capability(dev, "vacuum_clean")
     )
     async_add_entities(entities)
 
@@ -231,3 +237,26 @@ class EufySdkGotoPresetButton(_EufySdkPresetButton):
                 translation_placeholders={"slot": str(slot)},
             )
         await super().async_press()
+
+
+class EufySdkRefreshMapButton(EufySdkDeviceEntity, ButtonEntity):
+    """
+    Ask a robot vacuum to resend its whole map, then redraw the map image.
+
+    A docked robot never sends its map unasked, so rooms renamed or split in the
+    vendor app reach Home Assistant only once something asks; this is that ask. The
+    map image does the asking and redraws once the map has arrived.
+    """
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_icon = "mdi:map-search"
+    _attr_translation_key = "refresh_map"
+
+    def __init__(self, coordinator: EufySdkDataUpdateCoordinator, sn: str) -> None:
+        """Bind to a robot vacuum serial."""
+        super().__init__(coordinator, sn)
+        self._attr_unique_id = f"{sn}_refresh_map"
+
+    async def async_press(self) -> None:
+        """Hand the request to this robot's map image."""
+        async_dispatcher_send(self.hass, SIGNAL_MAP_REQUEST.format(self._sn))

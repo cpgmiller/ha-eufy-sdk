@@ -65,3 +65,7 @@ SLOT_REREAD_SECS = 600
 # Dispatched (with the robot's serial formatted in) when a vacuum's map rotation
 # setting changes, so its map image redraws without waiting for the next refresh.
 SIGNAL_MAP_ROTATION = "eufy_sdk_map_rotation_{}"
+
+# Dispatched (with the robot's serial formatted in) to ask a vacuum's map image to have
+# the robot resend its map, then redraw it.
+SIGNAL_MAP_REQUEST = "eufy_sdk_map_request_{}"

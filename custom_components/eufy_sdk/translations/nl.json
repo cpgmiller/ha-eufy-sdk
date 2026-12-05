@@ -35,6 +35,9 @@
       },
       "open_lid": {
         "name": "Klep openen"
+      },
+      "refresh_map": {
+        "name": "Kaart vernieuwen"
       }
     },
     "event": {
