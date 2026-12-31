@@ -9,8 +9,9 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorStateClass,
 )
-from homeassistant.const import EntityCategory
+from homeassistant.const import EntityCategory, UnitOfInformation
 from homeassistant.core import callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from .bespoke import BITFIELD_SWITCHES
@@ -18,6 +19,7 @@ from .const import (
     CONF_GO2RTC_RTSP_PORT,
     CONF_HOST,
     DEFAULT_GO2RTC_RTSP_PORT,
+    DOMAIN,
     EVENT_TYPE,
     LOGGER,
     SOLIX_READING_EVENT,
@@ -29,10 +31,12 @@ from .entity import (
     ScheduleBoundaryMixin,
     classify,
     has_capability,
+    remove_moved_property_entities,
     remove_stale_solix_entities,
     solix_devices_with,
 )
 from .light import LIGHT_HIDDEN_PROPS
+from .pushmap import LOCK_METHODS, LOCK_UNLOCKED, decode_lock_event
 from .schedule_logic import (
     current_mode_attributes,
     current_mode_for,
@@ -40,11 +44,19 @@ from .schedule_logic import (
 )
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from homeassistant.core import Event, HomeAssistant
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
     from .coordinator import EufySdkDataUpdateCoordinator
     from .data import EufySdkConfigEntry
+
+# The unit a storage size is shown in by default, keeping its decimal or binary base.
+_DATA_SIZE_DISPLAY_UNIT = {
+    UnitOfInformation.MEGABYTES: UnitOfInformation.GIGABYTES,
+    UnitOfInformation.MEBIBYTES: UnitOfInformation.GIBIBYTES,
+}
 
 # Nominal usable capacity of the Anker Solix Solarbank 4 E5000 Pro (AE103) — the "E5000"
 # in the name. Used to derive the time-to-full / time-to-empty countdown from SOC + W.
@@ -320,6 +332,34 @@ SOLIX_MODE_LABELS: dict[int, str] = {
 }
 
 
+# A vacuum's hours per part, all decoded from its one consumables report. A part the
+# robot does not track is left out of it: it reads None while others have hours.
+VACUUM_CONSUMABLE_HOURS = frozenset(
+    {
+        "sideBrushHours",
+        "rollingBrushHours",
+        "filterHours",
+        "scraperHours",
+        "sensorHours",
+        "mopHours",
+        "dustBagHours",
+        "dirtyWaterTankHours",
+        "dirtyWaterFilterHours",
+        "robDirtyWaterBasinHours",
+        "staFilterTrayHours",
+    }
+)
+
+
+def untracked_consumable(state: dict, prop: str) -> bool:
+    """Return True for a vacuum part missing from a consumables report that arrived."""
+    return (
+        prop in VACUUM_CONSUMABLE_HOURS
+        and state.get(prop) is None
+        and any(state.get(p) is not None for p in VACUUM_CONSUMABLE_HOURS)
+    )
+
+
 def _is_sensor(spec: dict) -> bool:
     """Return True for classify()=="sensor", plus bitfields with no bespoke switches."""
     kind = classify(spec)
@@ -338,11 +378,28 @@ async def async_setup_entry(
     entities: list[SensorEntity] = [
         EufySdkInfoSensor(coordinator, sn) for sn in coordinator.data
     ]
+    # A property that changed platform leaves no row behind on the old one.
+    for sn, specs in entry.runtime_data.properties.items():
+        remove_moved_property_entities(hass, sn, specs)
+    # A part left out of the robot's report gets no sensor; an earlier one is dropped.
+    registry = er.async_get(hass)
+    for sn in coordinator.data:
+        state = coordinator.data[sn].get("state", {})
+        for spec in entry.runtime_data.properties.get(sn, []):
+            if untracked_consumable(state, spec["name"]) and (
+                entity_id := registry.async_get_entity_id(
+                    "sensor", DOMAIN, f"{sn}_{spec['name']}"
+                )
+            ):
+                registry.async_remove(entity_id)
     entities.extend(
         EufySdkPropertySensor(coordinator, sn, spec)
         for sn in coordinator.data
         for spec in entry.runtime_data.properties.get(sn, [])
         if _is_sensor(spec)
+        and not untracked_consumable(
+            coordinator.data[sn].get("state", {}), spec["name"]
+        )
         # A smart_light's effect internals are represented by the light's effect picker.
         and not (
             spec["name"] in LIGHT_HIDDEN_PROPS
@@ -354,6 +411,18 @@ async def async_setup_entry(
         EufySdkLastPersonSensor(coordinator, sn)
         for sn, dev in coordinator.data.items()
         if has_capability(dev, "person_detection")
+    )
+    # "Last lock method" / "Last lock user" per smart lock — how and by whom it was last
+    # locked or unlocked, from the `lockState` push (the Lock event entity's details).
+    entities.extend(
+        sensor_cls(coordinator, sn)
+        for sn, dev in coordinator.data.items()
+        if has_capability(dev, "lock")
+        for sensor_cls in (
+            EufySdkLastLockMethodSensor,
+            EufySdkLastLockUserSensor,
+            EufySdkLastUnlockSensor,
+        )
     )
     # A "Current mode" sensor per station — the mode the hub is enforcing, which under
     # `schedule` / `geo` is not the one it was set to (see schedule_logic).
@@ -502,7 +571,9 @@ class EufySdkPropertySensor(EufySdkPropertyEntity, SensorEntity):
         if spec.get("unit"):
             self._attr_native_unit_of_measurement = spec["unit"]
         kind = spec.get("kind")
-        if kind == "percent":
+        if kind == "measurement":
+            self._attr_state_class = SensorStateClass.MEASUREMENT
+        elif kind == "percent":
             self._attr_state_class = SensorStateClass.MEASUREMENT
             if "battery" in self._prop.lower():
                 self._attr_device_class = SensorDeviceClass.BATTERY
@@ -512,6 +583,12 @@ class EufySdkPropertySensor(EufySdkPropertyEntity, SensorEntity):
         elif kind == "celsius":
             self._attr_device_class = SensorDeviceClass.TEMPERATURE
             self._attr_state_class = SensorStateClass.MEASUREMENT
+        elif kind == "megabytes":
+            self._attr_device_class = SensorDeviceClass.DATA_SIZE
+            self._attr_state_class = SensorStateClass.MEASUREMENT
+            self._attr_suggested_unit_of_measurement = _DATA_SIZE_DISPLAY_UNIT.get(
+                spec.get("unit")
+            )
 
     @property
     def native_value(self) -> Any:
@@ -523,6 +600,19 @@ class EufySdkPropertySensor(EufySdkPropertyEntity, SensorEntity):
         if enum:
             return enum.get(str(v), v) if isinstance(v, (int, str)) else None
         return v if isinstance(v, (int, float, str)) else None
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Remove a vacuum part the robot's report leaves out; otherwise write."""
+        if untracked_consumable(self.device.get("state", {}), self._prop):
+            LOGGER.debug("%s: %s is not in the robot's report", self._sn, self._prop)
+            registry = er.async_get(self.hass)
+            if self.registry_entry is not None:
+                registry.async_remove(self.entity_id)
+            else:
+                self.hass.async_create_task(self.async_remove())
+            return
+        super()._handle_coordinator_update()
 
 
 class EufySdkCurrentModeSensor(
@@ -606,6 +696,111 @@ class EufySdkLastPersonSensor(EufySdkDeviceEntity, SensorEntity):
             "event": ev,
         }
         self.async_write_ha_state()
+
+
+class _EufySdkLastLockSensor(EufySdkDeviceEntity, SensorEntity):
+    """Base: the latest `lockState` push for one smart lock."""
+
+    _key: str
+
+    def __init__(self, coordinator: EufySdkDataUpdateCoordinator, sn: str) -> None:
+        """Bind to a lock-capable device."""
+        super().__init__(coordinator, sn)
+        self._attr_unique_id = f"{sn}_{self._key}"
+
+    async def async_added_to_hass(self) -> None:
+        """Subscribe to bridge lock reports while registered."""
+        await super().async_added_to_hass()
+        self.async_on_remove(self.hass.bus.async_listen(EVENT_TYPE, self._handle_event))
+
+    @callback
+    def _handle_event(self, event: Event) -> None:
+        """Record the method/user of this lock's latest lock or unlock."""
+        data = event.data
+        if data.get("deviceSn") != self._sn:
+            return
+        decoded = decode_lock_event(data)
+        if decoded is None:
+            return
+        action, method, user = decoded
+        self._attr_native_value = self._value(method, user)
+        self._attr_extra_state_attributes = {
+            "action": action,
+            "method": method,
+            "user": user,
+        }
+        self.async_write_ha_state()
+
+    def _value(self, method: str | None, user: str | None) -> str | None:
+        """Return this sensor's state from the decoded report."""
+        raise NotImplementedError
+
+
+class EufySdkLastLockMethodSensor(_EufySdkLastLockSensor):
+    """How the lock was last locked/unlocked (fingerprint, app, keypad, …)."""
+
+    _key = "last_lock_method"
+    _attr_translation_key = "last_lock_method"
+    _attr_icon = "mdi:lock-question"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options: ClassVar[list[str]] = list(LOCK_METHODS)
+
+    def _value(self, method: str | None, user: str | None) -> str | None:  # noqa: ARG002
+        """Return the method, or None for a report with an unknown event code."""
+        return method
+
+
+class EufySdkLastLockUserSensor(_EufySdkLastLockSensor):
+    """Who last locked/unlocked the lock (the eufy account or lock user name)."""
+
+    _key = "last_lock_user"
+    _attr_translation_key = "last_lock_user"
+    _attr_icon = "mdi:account-lock"
+
+    def _value(self, method: str | None, user: str | None) -> str | None:  # noqa: ARG002
+        """Return the user's name, or None when the push carries no `nick_name`."""
+        return user
+
+
+class EufySdkLastUnlockSensor(_EufySdkLastLockSensor):
+    """
+    When the lock was last unlocked.
+
+    A TIMESTAMP sensor, so the frontend shows it in each viewer's own time zone. The
+    time is the lock's own `event_time` (epoch ms) from the push, falling back to
+    when the report arrived. Lock reports leave it unchanged.
+    """
+
+    _key = "last_unlock"
+    _attr_translation_key = "last_unlock"
+    _attr_icon = "mdi:lock-open-variant"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    @callback
+    def _handle_event(self, event: Event) -> None:
+        """Record the time, method and user of this lock's latest unlock."""
+        data = event.data
+        if data.get("deviceSn") != self._sn:
+            return
+        decoded = decode_lock_event(data)
+        if decoded is None or decoded[0] != LOCK_UNLOCKED:
+            return
+        _, method, user = decoded
+        self._attr_native_value = _push_time(data)
+        self._attr_extra_state_attributes = {"method": method, "user": user}
+        self.async_write_ha_state()
+
+    def _value(self, method: str | None, user: str | None) -> str | None:  # noqa: ARG002
+        """Unused: the unlock time is set in `_handle_event`."""
+        return None
+
+
+def _push_time(data: dict) -> datetime:
+    """Return a push's `event_time` (epoch ms) as UTC, else the time it arrived."""
+    event_time = data.get("event_time")
+    if isinstance(event_time, (int, float)) and event_time > 0:
+        return dt_util.utc_from_timestamp(event_time / 1000)
+    return dt_util.utcnow()
 
 
 class EufyStreamUrlSensor(EufySdkDeviceEntity, SensorEntity):

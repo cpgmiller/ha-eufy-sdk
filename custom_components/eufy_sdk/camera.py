@@ -14,6 +14,7 @@ from .const import (
     ATTRIBUTION,
     CONF_GO2RTC_RTSP_PORT,
     CONF_HOST,
+    CONF_LIVE_OUTPUT_RESOLUTION,
     CONF_PORT,
     DEFAULT_GO2RTC_RTSP_PORT,
     DOMAIN,
@@ -44,7 +45,15 @@ async def async_setup_entry(
     port = entry.data[CONF_PORT]
     rtsp_port = int(entry.data.get(CONF_GO2RTC_RTSP_PORT, DEFAULT_GO2RTC_RTSP_PORT))
     async_add_entities(
-        EufySdkCamera(coordinator, sn, host, port, rtsp_port, view=view)
+        EufySdkCamera(
+            coordinator,
+            sn,
+            host,
+            port,
+            rtsp_port,
+            view=view,
+            output_resolution=entry.options.get(CONF_LIVE_OUTPUT_RESOLUTION),
+        )
         for sn, dev in coordinator.data.items()
         if dev.get("stream")
         for view in dev.get("views", [None])
@@ -68,6 +77,7 @@ class EufySdkCamera(CoordinatorEntity["EufySdkDataUpdateCoordinator"], Camera):
         rtsp_port: int,
         *,
         view: dict[str, Any] | None = None,
+        output_resolution: str | None = None,
     ) -> None:
         """Bind to a device serial + the bridge address."""
         CoordinatorEntity.__init__(self, coordinator)
@@ -77,8 +87,28 @@ class EufySdkCamera(CoordinatorEntity["EufySdkDataUpdateCoordinator"], Camera):
         self._port = port
         self._rtsp_port = rtsp_port
         self._view = view["view"] if view else 0
-        self._stream_id = view["id"] if view else sn
-        self._snapshot_path = view["snapshot"] if view else None
+        source = (
+            next(
+                (
+                    output
+                    for output in view.get("outputs", [])
+                    if output.get("outputResolution") == output_resolution
+                ),
+                view,
+            )
+            if view
+            else None
+        )
+        self._stream_id = source["id"] if source else sn
+        # A view with no stream path must keep its own index. The device path
+        # has no view query, so it is only the fallback for the primary view.
+        viewed = f"/stream/{sn}?view={self._view}"
+        self._stream_path = (
+            (source or {}).get("stream")
+            or (viewed if self._view else coordinator.data.get(sn, {}).get("stream"))
+            or f"/stream/{sn}"
+        )
+        self._snapshot_path = source["snapshot"] if source else None
         self._attr_unique_id = (
             f"{sn}_camera" if self._view == 0 else f"{sn}_camera_view_{self._view}"
         )
@@ -116,8 +146,45 @@ class EufySdkCamera(CoordinatorEntity["EufySdkDataUpdateCoordinator"], Camera):
             )
         )
 
+    def _restream_audio(self) -> bool:
+        """
+        Return whether this optic's RTSP restream carries audio and answers at once.
+
+        A view that carries ``restreamAudio`` decides for itself, so a secondary
+        optic is not stuck with the primary's answer. View 0, and a camera with
+        no view list, uses the device field. A missing field keeps the direct feed.
+        """
+        device = self.coordinator.data.get(self._sn) or {}
+        views = device.get("views") or []
+        match = next(
+            (item for item in views if item.get("view") == self._view),
+            None,
+        )
+        if match is not None and "restreamAudio" in match:
+            return match["restreamAudio"] is True
+        if self._view == 0:
+            return device.get("restreamAudio") is True
+        return False
+
     async def stream_source(self) -> str:
-        """Return the go2rtc RTSP URL — HA's stream component + go2rtc do the work."""
+        """
+        Return the source Home Assistant reads live video from.
+
+        A mains camera uses the bridge's go2rtc RTSP restream, which Home Assistant's
+        stream worker (HLS, camera.record) can open as well as its go2rtc.
+
+        A battery camera skips the stream worker (see async_create_stream), so only
+        Home Assistant's go2rtc reads its source. It uses the same RTSP restream when
+        the bridge says this optic's restream carries live audio and will answer
+        DESCRIBE immediately (``restreamAudio``). Otherwise it reads the bridge's
+        ``/stream`` feed directly. go2rtc reads raw H.264 and H.265 natively and
+        waits for that response as long as the bridge takes, so there is no RTSP
+        DESCRIBE deadline to miss while the camera wakes (ha-eufy-sdk#153). A bridge
+        that does not send the field keeps that direct feed.
+        """
+        on_battery = on_battery_power(self.coordinator.data.get(self._sn))
+        if on_battery and not self._restream_audio():
+            return f"http://{self._host}:{self._port}{self._stream_path}"
         return f"rtsp://{self._host}:{self._rtsp_port}/{self._stream_id}"
 
     async def async_create_stream(self) -> Stream | None:
@@ -127,8 +194,8 @@ class EufySdkCamera(CoordinatorEntity["EufySdkDataUpdateCoordinator"], Camera):
         That worker retries a failed or closed source forever, and every retry makes
         the bridge wake the camera over P2P. A battery camera was drained flat that way
         after one live view (ha-eufy-sdk#83). Live view then runs through Home
-        Assistant's go2rtc (WebRTC) on the same RTSP restream, so there is no HLS
-        fallback and no camera.record for battery cameras.
+        Assistant's go2rtc (WebRTC) on the source from stream_source, so there is no
+        HLS fallback and no camera.record for battery cameras.
         """
         if on_battery_power(self.coordinator.data.get(self._sn)):
             return None

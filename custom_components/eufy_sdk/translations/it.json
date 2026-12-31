@@ -30,6 +30,9 @@
       "pan_right": {
         "name": "Ruota a destra"
       },
+      "ptz_calibrate": {
+        "name": "Calibra rotazione e inclinazione"
+      },
       "preset_goto": {
         "name": "Vai al preset"
       },
@@ -38,6 +41,12 @@
       },
       "refresh_map": {
         "name": "Aggiorna mappa"
+      },
+      "take_screenshot": {
+        "name": "Scatta screenshot"
+      },
+      "take_screenshot_view": {
+        "name": "Scatta screenshot (View {view})"
       }
     },
     "event": {
@@ -54,6 +63,12 @@
       },
       "map": {
         "name": "Mappa"
+      },
+      "last_screen": {
+        "name": "Ultima schermata"
+      },
+      "last_screen_view": {
+        "name": "Ultima schermata (View {view})"
       }
     },
     "select": {
@@ -66,7 +81,8 @@
           "default": "Predefinita",
           "auto": "Automatica",
           "stored": "Salvata",
-          "live": "Dal vivo"
+          "live": "Dal vivo",
+          "screen": "Ultima schermata (ultima immagine guardata)"
         }
       },
       "map_rotation": {
@@ -145,7 +161,8 @@
     "error": {
       "cannot_connect": "Impossibile raggiungere il bridge su questo host e porta.",
       "invalid_2fa": "Codice di verifica non accettato.",
-      "invalid_captcha": "Captcha non accettato."
+      "invalid_captcha": "Captcha non accettato.",
+      "login_refused": "eufy ha rifiutato l'accesso: {reason}. Se chiede di attendere, aspetta quel tempo prima di riprovare; ogni tentativo durante l'attesa la prolunga."
     },
     "abort": {
       "already_configured": "Questo bridge è già configurato.",

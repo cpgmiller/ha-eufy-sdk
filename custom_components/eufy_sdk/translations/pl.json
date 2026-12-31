@@ -1,0 +1,310 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "streaming": {
+        "name": "Transmisja"
+      },
+      "connectivity": {
+        "name": "Łączność"
+      },
+      "package": {
+        "name": "Paczka"
+      }
+    },
+    "button": {
+      "reboot": {
+        "name": "Uruchom ponownie"
+      },
+      "refresh_last_event": {
+        "name": "Odśwież ostatnie zdarzenie"
+      },
+      "tilt_up": {
+        "name": "Pochyl w górę"
+      },
+      "tilt_down": {
+        "name": "Pochyl w dół"
+      },
+      "pan_left": {
+        "name": "Obróć w lewo"
+      },
+      "pan_right": {
+        "name": "Obróć w prawo"
+      },
+      "ptz_calibrate": {
+        "name": "Kalibruj obrót i pochylenie"
+      },
+      "preset_goto": {
+        "name": "Przejdź do zapisanej pozycji"
+      },
+      "open_lid": {
+        "name": "Otwórz pokrywę"
+      },
+      "take_screenshot": {
+        "name": "Zrób zrzut ekranu"
+      },
+      "take_screenshot_view": {
+        "name": "Zrób zrzut ekranu (View {view})"
+      },
+      "refresh_map": {
+        "name": "Odśwież mapę"
+      }
+    },
+    "event": {
+      "doorbell": {
+        "name": "Dzwonek do drzwi"
+      },
+      "detection": {
+        "name": "Wykrycie"
+      },
+      "lock_event": {
+        "name": "Zdarzenie zamka",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "locked": "Zamknięty",
+              "unlocked": "Otwarty"
+            }
+          },
+          "method": {
+            "name": "Sposób",
+            "state": {
+              "manual": "Ręcznie",
+              "automatic": "Automatycznie",
+              "password": "Hasło",
+              "fingerprint": "Odcisk palca",
+              "app": "Aplikacja",
+              "keypad": "Klawiatura",
+              "temporary_password": "Hasło tymczasowe"
+            }
+          },
+          "user": {
+            "name": "Użytkownik"
+          },
+          "code": {
+            "name": "Kod zdarzenia"
+          }
+        }
+      }
+    },
+    "image": {
+      "last_event": {
+        "name": "Ostatnie zdarzenie"
+      },
+      "last_screen": {
+        "name": "Ostatni widok"
+      },
+      "last_screen_view": {
+        "name": "Ostatni widok (View {view})"
+      },
+      "map": {
+        "name": "Mapa"
+      }
+    },
+    "select": {
+      "preset": {
+        "name": "Zapisana pozycja"
+      },
+      "snapshot_policy": {
+        "name": "Źródło zdjęcia",
+        "state": {
+          "default": "Domyślny",
+          "auto": "Automatyczny",
+          "stored": "Zapisany obraz",
+          "live": "Na żywo",
+          "screen": "Ostatni widok (ostatnio oglądany obraz)"
+        }
+      },
+      "map_rotation": {
+        "name": "Obrót mapy",
+        "state": {
+          "0": "0°",
+          "90": "90°",
+          "180": "180°",
+          "270": "270°"
+        }
+      }
+    },
+    "sensor": {
+      "info": {
+        "name": "Informacje"
+      },
+      "last_person": {
+        "name": "Ostatnia osoba"
+      },
+      "stream_url": {
+        "name": "Adres URL strumienia"
+      },
+      "light_effect": {
+        "name": "Efekt świetlny"
+      },
+      "current_mode": {
+        "name": "Bieżący tryb"
+      },
+      "last_lock_method": {
+        "name": "Ostatni sposób obsługi zamka",
+        "state": {
+          "manual": "Ręcznie",
+          "automatic": "Automatycznie",
+          "password": "Hasło",
+          "fingerprint": "Odcisk palca",
+          "app": "Aplikacja",
+          "keypad": "Klawiatura",
+          "temporary_password": "Hasło tymczasowe"
+        }
+      },
+      "last_lock_user": {
+        "name": "Ostatni użytkownik zamka"
+      },
+      "last_unlock": {
+        "name": "Ostatnie otwarcie zamka"
+      }
+    },
+    "switch": {
+      "detect_human": {
+        "name": "Wykrywanie ludzi"
+      },
+      "detect_vehicle": {
+        "name": "Wykrywanie pojazdów"
+      },
+      "detect_pet": {
+        "name": "Wykrywanie zwierząt"
+      },
+      "face_recognition": {
+        "name": "Rozpoznawanie twarzy"
+      }
+    }
+  },
+  "config": {
+    "step": {
+      "user": {
+        "title": "Połącz z mostkiem eufy",
+        "description": "Wprowadź host i port mostka ha-eufy-sdk. Port RTSP to opublikowany port hosta dla go2rtc.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "go2rtc_rtsp_port": "Port RTSP"
+        }
+      },
+      "hassio_confirm": {
+        "title": "Skonfiguruj wykryty mostek eufy",
+        "description": "Home Assistant wykrył dodatek mostka eufy-sdk pod adresem {host}. Strumienie z kamer będą używać RTSP pod adresem {rtsp}."
+      },
+      "reconfigure": {
+        "title": "Zmień konfigurację mostka eufy",
+        "description": "Zmień host/port mostka lub opublikowany port RTSP go2rtc.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "go2rtc_rtsp_port": "Port RTSP"
+        }
+      },
+      "twofa": {
+        "title": "Uwierzytelnianie dwuskładnikowe",
+        "description": "Na Twoje konto eufy wysłano kod weryfikacyjny. Wprowadź go poniżej (zaznacz „Wyślij kod ponownie”, aby otrzymać nowy).",
+        "data": {
+          "code": "Kod weryfikacyjny",
+          "resend": "Wyślij kod ponownie"
+        }
+      },
+      "captcha": {
+        "title": "Captcha",
+        "description": "Wprowadź znaki z obrazka poniżej (zaznacz „Odśwież obrazek”, aby otrzymać nowy).\n\n{image}",
+        "data": {
+          "answer": "Captcha",
+          "refresh": "Odśwież obrazek"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Ponownie uwierzytelnij mostek eufy",
+        "description": "Mostek pod adresem {host} musi zalogować się ponownie (jego sesja wygasła, więc eufy wymaga 2FA/captcha). Upewnij się, że mostek działa i jest osiągalny, a następnie zatwierdź, aby kontynuować."
+      }
+    },
+    "error": {
+      "cannot_connect": "Nie można połączyć się z mostkiem pod tym hostem/portem.",
+      "invalid_2fa": "Kod weryfikacyjny nie został zaakceptowany.",
+      "invalid_captcha": "Captcha nie została zaakceptowana.",
+      "login_refused": "eufy odrzucił logowanie: {reason}. Jeśli prosi o odczekanie, odczekaj tyle przed kolejną próbą; każda próba w tym czasie wydłuża blokadę."
+    },
+    "abort": {
+      "already_configured": "Ten mostek jest już skonfigurowany.",
+      "cannot_connect": "Nie można połączyć się z mostkiem.",
+      "invalid_discovery_info": "Dodatek mostka eufy przesłał niekompletne dane wykrywania.",
+      "reauth_successful": "Mostek został ponownie uwierzytelniony."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opcje mostka eufy",
+        "description": "Określ, jak często mostek odpytuje chmurę eufy o stan urządzeń.",
+        "data": {
+          "poll_interval_minutes": "Interwał odpytywania chmury (minuty)",
+          "soc_refresh_seconds": "Odświeżanie limitów SOC Solarbanka (sekundy)",
+          "live_output_resolution": "Rozdzielczość obrazu na żywo"
+        },
+        "data_description": {
+          "soc_refresh_seconds": "Jak często HA ponownie odczytuje z chmury limity rozładowania/ładowania Solarbanka, aby zmiana wprowadzona w aplikacji była widoczna na suwakach. Dotyczy tylko posiadaczy Solarbanka.",
+          "live_output_resolution": "Używaj Full HD dla źródeł obrazu, które je udostępniają. Pozostałe kamery zachowują domyślną rozdzielczość. Nie zmienia to jakości nagrywania ani ustawienia w aplikacji eufy."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "preset_empty": {
+      "message": "Zapisana pozycja {slot} jest pusta. Najpierw zapisz w niej położenie w aplikacji eufy."
+    }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "ringing": "Dzwonek do drzwi dzwoni",
+      "motion": "Wykryto ruch",
+      "person": "Wykryto osobę",
+      "pet": "Wykryto zwierzę",
+      "dog": "Wykryto psa",
+      "vehicle": "Wykryto pojazd",
+      "stranger": "Wykryto nieznajomego",
+      "sound": "Wykryto dźwięk",
+      "crying": "Wykryto płacz",
+      "package_delivered": "Paczka dostarczona",
+      "package_taken": "Paczka zabrana",
+      "package_stranded": "Paczka nieodebrana"
+    }
+  },
+  "issues": {
+    "preload_battery_camera": {
+      "title": "Wstępne ładowanie strumienia rozładowuje baterię kamery {camera}",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Wyłącz wstępne ładowanie strumienia kamery {camera}",
+            "description": "Kamera {camera} działa na baterii, a opcja „Wstępnie ładuj strumień kamery” jest dla niej włączona. Home Assistant utrzymuje wtedy jej strumień na stałe i łączy się ponownie za każdym razem, gdy się zakończy, co raz po raz wybudza kamerę i rozładowuje jej baterię.\n\nZatwierdź, aby wyłączyć wstępne ładowanie dla tej kamery. Podgląd na żywo nadal działa; uruchamia się dopiero po jego otwarciu."
+          }
+        }
+      }
+    },
+    "image_vault_no_password": {
+      "title": "Obrazy „Last event” z eufy wymagają hasła sejfu",
+      "description": "HomeBase na Twoim koncie zapisuje obrazy „Last event” z szyfrowaniem Local Advanced Encryption, więc bridge nie może ich wyświetlić.\n\nWpisz hasło Local Advanced Encryption z aplikacji eufy jako `vault_password` w konfiguracji dodatku bridge (lub `EUFY_VAULT_PASSWORD` dla samodzielnego bridge), a następnie uruchom bridge ponownie."
+    },
+    "image_vault_wrong_password": {
+      "title": "Hasło sejfu eufy jest nieprawidłowe",
+      "description": "Bridge nie mógł odblokować obrazów „Last event” podanym hasłem sejfu. Sprawdź hasło Local Advanced Encryption w aplikacji eufy, popraw `vault_password` (lub `EUFY_VAULT_PASSWORD`) i uruchom bridge ponownie.\n\nKażde błędne hasło zużywa jedną z ograniczonych prób w eufy."
+    },
+    "image_vault_locked": {
+      "title": "eufy zablokował próby hasła sejfu",
+      "description": "eufy odrzucił hasło sejfu, ponieważ wykonano zbyt wiele prób. Odczekaj przed ponowną próbą, sprawdź hasło Local Advanced Encryption w aplikacji eufy, popraw `vault_password` (lub `EUFY_VAULT_PASSWORD`) i uruchom bridge ponownie."
+    },
+    "image_vault_failed": {
+      "title": "Nie udało się odszyfrować obrazów „Last event” z eufy",
+      "description": "Bridge nie mógł odszyfrować zaszyfrowanych obrazów „Last event”. Log bridge zawiera wiersz `v8 cover` z krokiem, na którym się zatrzymał; dołącz go do zgłoszenia."
+    }
+  },
+  "selector": {
+    "live_output_resolution": {
+      "options": {
+        "default": "Domyślna rozdzielczość",
+        "1080p": "Full HD (1080p)"
+      }
+    }
+  }
+}

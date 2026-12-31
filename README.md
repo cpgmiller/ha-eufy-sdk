@@ -84,6 +84,16 @@ Default works with the bare snapshot endpoint. Auto, Stored, and Live require a 
 containing [request-mode support](https://github.com/mega-yfue/ha-eufy-sdk-bridge/pull/79). Older
 bridge versions ignore the `mode` query and therefore use Default behaviour.
 
+## Recordings
+
+**Media → eufy-sdk** has a folder per camera listing the recordings its HomeBase 3 holds for the
+current day, newest first, each named by its start time and trigger (Motion or Person). Every camera
+is listed; opening one that isn't on a HomeBase 3 says it has no stored recordings. Playing a
+recording downloads it from the station through the bridge, which takes a few seconds.
+
+This requires the recordings API in
+[bridge PR #231](https://github.com/mega-yfue/ha-eufy-sdk-bridge/pull/231).
+
 ## Migrating from `fuatakgun/eufy_security`
 
 Two things that cost real time when moving an existing setup across. Neither is a bug — they are
@@ -170,3 +180,15 @@ properties and write-only settings retain their existing behavior. Older bridges
 without `decodedState` continue through the legacy raw-state path. This does not
 add a decoded event stream, increase the configured polling frequency, or guarantee
 that a snapshot is a fresh physical device confirmation.
+
+## Live output resolution
+
+In the integration options, **Live video output resolution** selects **Default output**
+or **Full HD (1080p)**. Default preserves the current behavior. Full HD uses only a
+matching alternate source explicitly advertised by the bridge; cameras without that
+source retain their default output. The options flow reloads the integration.
+
+This selection changes neither camera entity IDs nor the eufy app/recording-quality
+settings. It requires bridge and SDK versions that advertise Full-HD output support.
+Stored preview images may retain their original dimensions; fresh live output uses
+the selected source.

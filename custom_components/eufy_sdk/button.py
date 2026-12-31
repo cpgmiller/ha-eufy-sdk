@@ -12,6 +12,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from . import presets
 from .const import DOMAIN, SIGNAL_MAP_REQUEST
 from .entity import EufySdkDeviceEntity, has_capability
+from .last_screen import last_screen_views
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -31,6 +32,14 @@ _PTZ_STEPS: dict[str, dict[str, Any]] = {
     "down": {"key": "tilt_down", "icon": "mdi:arrow-down"},
     "left": {"key": "pan_left", "icon": "mdi:arrow-left"},
     "right": {"key": "pan_right", "icon": "mdi:arrow-right"},
+}
+
+# Recalibrate the pan and tilt motors: the camera sweeps its range and returns. Offered
+# where the bridge reports `canCalibrate`, as not every pan-tilt camera takes the frame.
+_PTZ_CALIBRATE: dict[str, Any] = {
+    "key": "ptz_calibrate",
+    "icon": "mdi:crosshairs-gps",
+    "category": EntityCategory.CONFIG,
 }
 
 
@@ -54,6 +63,14 @@ async def async_setup_entry(
         for sn, dev in coordinator.data.items()
         if dev.get("stream")
     )
+    # "Take Screenshot" per camera (same set): the only way besides live viewing to
+    # update the "Last screen" image — on demand, never on a timer (battery). Gated on
+    # `lastScreen`: an older bridge has no `screen.take`, so the button could only fail.
+    entities.extend(
+        EufyTakeScreenshotButton(coordinator, sn, view=view["view"])
+        for sn, dev in coordinator.data.items()
+        for view in last_screen_views(dev)
+    )
     # The d-pad and the preset actions, gated on the `ptz` capability the bridge
     # reports: a fixed camera has no `ptz` surface, so the bridge would refuse every
     # verb and the buttons would sit there as dead controls.
@@ -65,6 +82,10 @@ async def async_setup_entry(
             for action, meta in _PTZ_STEPS.items()
         )
         entities.append(EufySdkGotoPresetButton(coordinator, sn))
+        if dev.get("canCalibrate"):
+            entities.append(
+                EufySdkPtzButton(coordinator, sn, "calibrate", _PTZ_CALIBRATE)
+            )
     # Open the lid of a standalone SmartDrop, gated on the `smart_drop` capability the
     # bridge reports. A SmartDrop paired to a HomeBase S1 Pro does not carry it: that
     # hub refuses the open command, so the button would only ever fail there.
@@ -138,6 +159,33 @@ class EufyRefreshEventButton(EufySdkDeviceEntity, ButtonEntity):
         """Ask the bridge to re-pull the newest event cover (nudges the Image)."""
         client = self.client
         await client.refresh_event_image(self._sn)
+
+
+class EufyTakeScreenshotButton(EufySdkDeviceEntity, ButtonEntity):
+    """Take a fresh still from the camera now and keep it as its 'Last screen'."""
+
+    _attr_icon = "mdi:camera"
+    _attr_translation_key = "take_screenshot"
+
+    def __init__(
+        self, coordinator: EufySdkDataUpdateCoordinator, sn: str, *, view: int = 0
+    ) -> None:
+        """Bind to a camera/doorbell serial."""
+        super().__init__(coordinator, sn)
+        self._attr_unique_id = f"{sn}_take_screenshot"
+        self._view = view
+        if view != 0:
+            self._attr_unique_id = f"{sn}_take_screenshot_view_{view}"
+            self._attr_translation_key = "take_screenshot_view"
+            self._attr_translation_placeholders = {"view": str(view)}
+
+    async def async_press(self) -> None:
+        """Ask the bridge for a fresh still (wakes a battery camera)."""
+        client = self.client
+        if self._view == 0:
+            await client.take_screenshot(self._sn)
+        else:
+            await client.take_screenshot(self._sn, view=self._view)
 
 
 class EufySdkPtzButton(EufySdkDeviceEntity, ButtonEntity):

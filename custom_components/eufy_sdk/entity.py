@@ -233,10 +233,21 @@ class EufySdkDeviceEntity(CoordinatorEntity[EufySdkDataUpdateCoordinator]):
 # different devices. So the bridge now forwards the SDK's honest liveness facts and we
 # judge staleness here. The window differs by device class (the SDK leaves the threshold
 # to the host): a mains device reports constantly, a battery one far less often, and a
-# battery sensor can be silent for days by design.
-_OFFLINE_WINDOW_STATION_MS = 30 * 60 * 1000
+# battery sensor can be silent for days by design. A battery camera sleeps and only
+# reports on an event, so a quiet spot leaves `lastSeenMs` untouched for hours or days,
+# and opening the live view is what refreshes it: an unavailable camera cannot be
+# opened, so a short window locks a working camera out until it next sees motion. An
+# idle HomeBase and the cameras on it are just as quiet, and an unavailable HomeBase
+# makes Home Assistant skip its service calls without an error. They all get a long
+# backstop, so a device that is really gone still reads offline in the end.
 _OFFLINE_WINDOW_MAINS_CAMERA_MS = 30 * 60 * 1000
-_OFFLINE_WINDOW_BATTERY_CAMERA_MS = 6 * 60 * 60 * 1000
+_OFFLINE_WINDOW_QUIET_MS = 7 * 24 * 60 * 60 * 1000
+
+
+def _attached_to_station(record: dict) -> bool:
+    """Whether the bridge names a station other than the device itself."""
+    station_sn = record.get("stationSn")
+    return bool(station_sn) and station_sn != record.get("sn")
 
 
 def _staleness_window_ms(record: dict) -> int | None:
@@ -244,16 +255,19 @@ def _staleness_window_ms(record: dict) -> int | None:
     How long a device of this class may be silent before staleness implies offline.
 
     `None` means this class is silent by design (sensors, locks, lights) and never
-    goes offline from `lastSeenMs` alone.
+    goes offline from `lastSeenMs` alone, also on a HomeBase. A HomeBase and the
+    cameras on it are covered by `p2pReachable` while the station's session is live
+    (bridge #180), which decides first; their window only catches a HomeBase that is
+    really down.
     """
     codec = record.get("codec")
     if codec == "station":
-        return _OFFLINE_WINDOW_STATION_MS
+        return _OFFLINE_WINDOW_QUIET_MS
     if codec == "camera":
         # The bridge tags a camera's supply; a battery camera reports far less
         # often than a wired one.
-        if record.get("power") == "battery":
-            return _OFFLINE_WINDOW_BATTERY_CAMERA_MS
+        if record.get("power") == "battery" or _attached_to_station(record):
+            return _OFFLINE_WINDOW_QUIET_MS
         return _OFFLINE_WINDOW_MAINS_CAMERA_MS
     return None
 
@@ -279,10 +293,17 @@ def device_offline(record: dict | None, now_ms: float | None = None) -> bool:
     if availability in ("unavailable", "available"):
         return availability == "unavailable"
 
-    # A live feed, or a standalone device's live P2P transport, proves reachability
-    # right now — even while the device sends only keepalives and `lastSeenMs` stays
-    # put (ha-eufy-sdk #121).
-    if rec.get("streaming") or rec.get("p2pReachable"):
+    # A live feed or standalone live P2P transport proves reachability now, even
+    # while the device sends only keepalives and `lastSeenMs` stays put (#121). A
+    # camera switched off via its Enabled toggle (`enabled: false`) is silent by
+    # design too: `lastSeenMs` freezes, and staleness would then mark every entity
+    # unavailable -- including the Enabled switch that re-enables it, a dead end
+    # (#231). Both stay available; an explicit `availability` still wins above.
+    if (
+        rec.get("streaming")
+        or rec.get("p2pReachable")
+        or rec.get("state", {}).get("enabled") is False
+    ):
         return False
 
     last_seen = rec.get("lastSeenMs")
@@ -297,6 +318,30 @@ def device_offline(record: dict | None, now_ms: float | None = None) -> bool:
     if availability is None:
         return rec.get("state", {}).get("deviceStatus") is False
     return False
+
+
+def device_online(record: dict | None, now_ms: float | None = None) -> bool | None:
+    """
+    Tri-state liveness for the Connectivity sensor.
+
+    `True` online, `False` offline, `None` when the bridge has forwarded no
+    liveness fact of any kind yet. This mirrors `device_offline()`'s precedence
+    (explicit availability → live transport → staleness → legacy flag) rather
+    than reading the ambiguous cloud `deviceStatus` (param 1131) directly: a
+    device can stream / be `p2pReachable` while `deviceStatus` is False, so the
+    raw flag disagreed with the device's own entities (ha-eufy-sdk #213).
+    """
+    rec = record or {}
+    state = rec.get("state") or {}
+    if (
+        rec.get("availability") is None
+        and not rec.get("streaming")
+        and not rec.get("p2pReachable")
+        and rec.get("lastSeenMs") is None
+        and state.get("deviceStatus") is None
+    ):
+        return None
+    return not device_offline(rec, now_ms)
 
 
 def label_for(prop: str) -> str:
@@ -350,6 +395,38 @@ def classify(spec: dict[str, Any]) -> str | None:
     if t in ("string", "enum"):
         return "sensor"
     return None
+
+
+# The platforms a property moves between when its `writable` flag flips: a setting
+# the device's connection can't write becomes a sensor, and becomes a control again
+# once it can. Each property entity's unique_id is `{sn}_{name}` on every platform.
+_PROPERTY_PLATFORM_SWAPS: dict[str, tuple[str, ...]] = {
+    "sensor": ("select", "number"),
+    "binary_sensor": ("switch",),
+    "select": ("sensor",),
+    "number": ("sensor",),
+    "switch": ("binary_sensor",),
+}
+
+
+@callback
+def remove_moved_property_entities(
+    hass: HomeAssistant, sn: str, specs: Iterable[dict[str, Any]]
+) -> None:
+    """
+    Drop the registry row a property left on the platform it no longer uses.
+
+    A property's platform follows its spec (see `classify`). When that changes, the
+    new entity is created under the same unique_id on the new platform, and the old
+    platform's row lingers as an unavailable entity with nothing behind it.
+    """
+    registry = er.async_get(hass)
+    for spec in specs:
+        uid = f"{sn}_{spec['name']}"
+        for platform in _PROPERTY_PLATFORM_SWAPS.get(classify(spec) or "", ()):
+            entity_id = registry.async_get_entity_id(platform, DOMAIN, uid)
+            if entity_id:
+                registry.async_remove(entity_id)
 
 
 class EufySdkPropertyEntity(EufySdkDeviceEntity):

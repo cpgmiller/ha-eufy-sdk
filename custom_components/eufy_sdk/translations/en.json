@@ -30,6 +30,9 @@
       "pan_right": {
         "name": "Pan right"
       },
+      "ptz_calibrate": {
+        "name": "Calibrate pan and tilt"
+      },
       "preset_goto": {
         "name": "Go to preset"
       },
@@ -38,6 +41,12 @@
       },
       "refresh_map": {
         "name": "Refresh map"
+      },
+      "take_screenshot": {
+        "name": "Take Screenshot"
+      },
+      "take_screenshot_view": {
+        "name": "Take Screenshot (View {view})"
       }
     },
     "event": {
@@ -46,6 +55,35 @@
       },
       "detection": {
         "name": "Detection"
+      },
+      "lock_event": {
+        "name": "Lock event",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "locked": "Locked",
+              "unlocked": "Unlocked"
+            }
+          },
+          "method": {
+            "name": "Method",
+            "state": {
+              "manual": "Manual",
+              "automatic": "Automatic",
+              "password": "Password",
+              "fingerprint": "Fingerprint",
+              "app": "App",
+              "keypad": "Keypad",
+              "temporary_password": "Temporary password"
+            }
+          },
+          "user": {
+            "name": "User"
+          },
+          "code": {
+            "name": "Event code"
+          }
+        }
       }
     },
     "image": {
@@ -54,6 +92,12 @@
       },
       "map": {
         "name": "Map"
+      },
+      "last_screen": {
+        "name": "Last screen"
+      },
+      "last_screen_view": {
+        "name": "Last screen (View {view})"
       }
     },
     "select": {
@@ -66,7 +110,8 @@
           "default": "Default",
           "auto": "Automatic",
           "stored": "Stored",
-          "live": "Live"
+          "live": "Live",
+          "screen": "Last screen (last watched picture)"
         }
       },
       "map_rotation": {
@@ -85,6 +130,24 @@
       },
       "last_person": {
         "name": "Last person"
+      },
+      "last_lock_method": {
+        "name": "Last lock method",
+        "state": {
+          "manual": "Manual",
+          "automatic": "Automatic",
+          "password": "Password",
+          "fingerprint": "Fingerprint",
+          "app": "App",
+          "keypad": "Keypad",
+          "temporary_password": "Temporary password"
+        }
+      },
+      "last_lock_user": {
+        "name": "Last lock user"
+      },
+      "last_unlock": {
+        "name": "Last unlock"
       },
       "stream_url": {
         "name": "Stream URL"
@@ -159,7 +222,8 @@
     "error": {
       "cannot_connect": "Could not reach the bridge at that host/port.",
       "invalid_2fa": "That verification code was not accepted.",
-      "invalid_captcha": "That captcha was not accepted."
+      "invalid_captcha": "That captcha was not accepted.",
+      "login_refused": "eufy refused the login: {reason}. If it asks you to wait, wait that long before trying again; every attempt during a cooldown extends it."
     },
     "abort": {
       "already_configured": "This bridge is already configured.",
@@ -175,10 +239,12 @@
         "description": "Adjust how often the bridge polls the eufy cloud for device state.",
         "data": {
           "poll_interval_minutes": "Cloud poll interval (minutes)",
-          "soc_refresh_seconds": "Solarbank SOC-limit refresh (seconds)"
+          "soc_refresh_seconds": "Solarbank SOC-limit refresh (seconds)",
+          "live_output_resolution": "Live video output resolution"
         },
         "data_description": {
-          "soc_refresh_seconds": "How often HA re-reads a Solarbank's discharge/charge limits from the cloud, so an app-side change reflects on the sliders. Only applies if you have a Solarbank."
+          "soc_refresh_seconds": "How often HA re-reads a Solarbank's discharge/charge limits from the cloud, so an app-side change reflects on the sliders. Only applies if you have a Solarbank.",
+          "live_output_resolution": "Use Full HD on media routes that advertise it. Other cameras keep their default output. This does not change recording quality or the eufy app setting."
         }
       }
     }
@@ -214,6 +280,30 @@
             "description": "{camera} runs on battery, and \"Preload camera stream\" is on for it. Home Assistant then keeps its stream running permanently and reconnects whenever it ends, which wakes the camera over and over and drains its battery.\n\nSubmit to turn preloading off for this camera. Live view still works; it just starts when you open it."
           }
         }
+      }
+    },
+    "image_vault_no_password": {
+      "title": "eufy \"Last event\" images need your vault password",
+      "description": "A HomeBase on your account stores its \"Last event\" images with Local Advanced Encryption, so the bridge cannot show them.\n\nEnter your Local Advanced Encryption password from the eufy app as `vault_password` in the bridge add-on's configuration (or `EUFY_VAULT_PASSWORD` for a standalone bridge), then restart the bridge."
+    },
+    "image_vault_wrong_password": {
+      "title": "The eufy vault password does not match",
+      "description": "The bridge could not unlock your \"Last event\" images with the vault password it was given. Check your Local Advanced Encryption password in the eufy app, correct `vault_password` (or `EUFY_VAULT_PASSWORD`) and restart the bridge.\n\nEach wrong password uses one of eufy's limited attempts."
+    },
+    "image_vault_locked": {
+      "title": "eufy has locked vault password attempts",
+      "description": "eufy refused the vault password because too many attempts were made. Wait before trying again, check your Local Advanced Encryption password in the eufy app, then correct `vault_password` (or `EUFY_VAULT_PASSWORD`) and restart the bridge."
+    },
+    "image_vault_failed": {
+      "title": "eufy \"Last event\" images could not be decoded",
+      "description": "The bridge could not decode your encrypted \"Last event\" images. The bridge log has a `v8 cover` line with the step it stopped at; please include it when you report this."
+    }
+  },
+  "selector": {
+    "live_output_resolution": {
+      "options": {
+        "default": "Default output",
+        "1080p": "Full HD (1080p)"
       }
     }
   }

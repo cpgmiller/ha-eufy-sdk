@@ -118,10 +118,21 @@ class LivenessFactTests(unittest.TestCase):
         rec = {
             "codec": "camera",
             "power": "battery",
-            "lastSeenMs": self.NOW - 7 * 60 * 60 * 1000,
+            "lastSeenMs": self.NOW - 8 * 24 * 60 * 60 * 1000,
             "state": {"deviceStatus": True},
         }
         self.assertTrue(device_offline(rec, now_ms=self.NOW))
+
+    def test_a_sleeping_battery_camera_is_not_offline(self):
+        # A camera in a quiet spot sees no motion, so it does not report for hours or
+        # days, and an unavailable camera cannot be opened to refresh lastSeenMs.
+        rec = {
+            "codec": "camera",
+            "power": "battery",
+            "lastSeenMs": self.NOW - 6 * 24 * 60 * 60 * 1000,
+            "state": {"deviceStatus": True},
+        }
+        self.assertFalse(device_offline(rec, now_ms=self.NOW))
 
     def test_a_mains_camera_uses_the_short_window(self):
         rec = {
@@ -137,10 +148,135 @@ class LivenessFactTests(unittest.TestCase):
         }
         self.assertFalse(device_offline(rec_fresh, now_ms=self.NOW))
 
+    def test_a_disabled_camera_is_not_offline_from_staleness(self):
+        # #231: a camera switched off via the Enabled switch stops reporting, so
+        # lastSeenMs freezes well past the window. It must stay available, or the
+        # Enabled switch that turns it back on goes unavailable too -- a dead end.
+        rec = {
+            "codec": "camera",
+            "power": "wired",
+            "lastSeenMs": self.NOW - 11 * 60 * 60 * 1000,
+            "state": {"enabled": False},
+        }
+        self.assertFalse(device_offline(rec, now_ms=self.NOW))
+        # An explicit vendor "unavailable" still wins over the enabled shortcut.
+        self.assertTrue(
+            device_offline(
+                {"availability": "unavailable", "state": {"enabled": False}},
+                now_ms=self.NOW,
+            )
+        )
+        # An enabled (or enabled-unknown) camera still goes stale as before.
+        self.assertTrue(
+            device_offline(
+                {
+                    "codec": "camera",
+                    "power": "wired",
+                    "lastSeenMs": self.NOW - 60 * 60 * 1000,
+                    "state": {"enabled": True},
+                },
+                now_ms=self.NOW,
+            )
+        )
+
     def test_a_sensor_is_never_offline_from_staleness(self):
         # Silent by design — days without a report is healthy.
         rec = {"codec": "sensor", "lastSeenMs": self.NOW - 3 * 24 * 60 * 60 * 1000}
         self.assertFalse(device_offline(rec, now_ms=self.NOW))
+
+
+class QuietDeviceTests(unittest.TestCase):
+    """A HomeBase and its cameras stay online while quiet, but not forever."""
+
+    NOW = 1_800_000_000_000
+    QUIET = NOW - 3 * 24 * 60 * 60 * 1000
+    DAYS_AGO = NOW - 19 * 24 * 60 * 60 * 1000
+
+    def attached_camera(self, power: str, last_seen: int, **facts: object) -> dict:
+        return {
+            "sn": "T8140",
+            "stationSn": "T8010",
+            "codec": "camera",
+            "power": power,
+            "lastSeenMs": last_seen,
+            **facts,
+        }
+
+    def test_an_idle_homebase_is_not_offline(self):
+        record = {"sn": "T8010", "codec": "station", "lastSeenMs": self.QUIET}
+        self.assertFalse(device_offline(record, self.NOW))
+
+    def test_a_homebase_that_is_down_goes_stale(self):
+        record = {"sn": "T8010", "codec": "station", "lastSeenMs": self.DAYS_AGO}
+        self.assertTrue(device_offline(record, self.NOW))
+
+    def test_a_live_homebase_is_not_offline_however_old_last_seen_is(self):
+        record = {
+            "sn": "T8010",
+            "codec": "station",
+            "p2pReachable": True,
+            "lastSeenMs": self.DAYS_AGO,
+        }
+        self.assertFalse(device_offline(record, self.NOW))
+
+    def test_a_quiet_attached_camera_is_not_offline(self):
+        for power in ("battery", "wired"):
+            with self.subTest(power=power):
+                record = self.attached_camera(power, self.QUIET)
+                self.assertFalse(device_offline(record, self.NOW))
+
+    def test_an_attached_camera_on_a_live_homebase_is_not_offline(self):
+        # Bridge #180: the station's live session counts as the camera's transport.
+        for power in ("battery", "wired"):
+            with self.subTest(power=power):
+                record = self.attached_camera(power, self.DAYS_AGO, p2pReachable=True)
+                self.assertFalse(device_offline(record, self.NOW))
+
+    def test_an_attached_camera_on_a_homebase_that_is_down_goes_stale(self):
+        for power in ("battery", "wired"):
+            with self.subTest(power=power):
+                record = self.attached_camera(power, self.DAYS_AGO)
+                self.assertTrue(device_offline(record, self.NOW))
+
+    def test_an_attached_sensor_is_never_offline_from_staleness(self):
+        record = {
+            "sn": "T8900",
+            "stationSn": "T8010",
+            "codec": "sensor",
+            "lastSeenMs": self.DAYS_AGO,
+        }
+        self.assertFalse(device_offline(record, self.NOW))
+
+    def test_explicit_availability_still_wins_for_a_homebase(self):
+        record = {
+            "sn": "T8010",
+            "codec": "station",
+            "availability": "unavailable",
+            "lastSeenMs": self.NOW,
+        }
+        self.assertTrue(device_offline(record, self.NOW))
+
+    def test_a_standalone_camera_naming_itself_still_goes_stale(self):
+        # #133: powered off, with a cloud flag that still says online.
+        record = {
+            "sn": "T8151",
+            "stationSn": "T8151",
+            "codec": "camera",
+            "power": "battery",
+            "lastSeenMs": self.DAYS_AGO,
+            "state": {"deviceStatus": True},
+        }
+        self.assertTrue(device_offline(record, self.NOW))
+
+    def test_a_dead_mains_camera_still_goes_stale(self):
+        record = {
+            "sn": "T8400",
+            "stationSn": "T8400",
+            "codec": "camera",
+            "power": "wired",
+            "lastSeenMs": self.DAYS_AGO,
+        }
+        self.assertTrue(device_offline(record, self.NOW))
 
 
 class AvailabilityTests(unittest.TestCase):
@@ -177,19 +313,55 @@ class OnlineSensorTests(unittest.TestCase):
         sensor = EufyOnlineBinarySensor(coordinator(device_status=None), SN)
         self.assertIsNone(sensor.is_on)
 
+    def test_reachable_overrides_false_devicestatus(self):
+        # #213: a standalone camera with p2pReachable True but deviceStatus False and a
+        # stale lastSeenMs. Its other entities are available, so the Online/Connectivity
+        # sensor must agree (on), not echo the ambiguous param 1131 (off).
+        c = coordinator(device_status=False)
+        c.data[SN]["p2pReachable"] = True
+        c.data[SN]["lastSeenMs"] = 1
+        self.assertTrue(EufyOnlineBinarySensor(c, SN).is_on)
+
     def test_unique_id(self):
         self.assertEqual(
             EufyOnlineBinarySensor(coordinator(), SN).unique_id, f"{SN}_online"
         )
 
-    def test_created_only_for_devices_reporting_status(self):
+    @staticmethod
+    def _online_sns(coord: Mock) -> list[str]:
         entry = Mock()
-        entry.runtime_data.coordinator = coordinator(device_status=True)
+        entry.runtime_data.coordinator = coord
         entry.runtime_data.properties = {}
         added: list = []
         asyncio.run(async_setup_entry(Mock(), entry, added.extend))
-        online = [e for e in added if isinstance(e, EufyOnlineBinarySensor)]
-        self.assertEqual([e._sn for e in online], [SN])
+        return [e._sn for e in added if isinstance(e, EufyOnlineBinarySensor)]
+
+    def test_created_for_every_camera(self):
+        # eufy-sdk 0.6.0 reads param 1131 into `enabled`, so a camera no longer
+        # publishes `deviceStatus` (#217, #222). The sensor reads liveness facts, so
+        # every camera gets one, with or without the legacy flag.
+        self.assertEqual(
+            self._online_sns(coordinator(with_status=False)), [SN, INDOOR_SN]
+        )
+        self.assertEqual(
+            self._online_sns(coordinator(device_status=True)), [SN, INDOOR_SN]
+        )
+
+    def test_non_camera_created_only_when_reporting_status(self):
+        coord = coordinator(with_status=False)
+        coord.data["T8910P0000000001"] = {
+            "sn": "T8910P0000000001",
+            "codec": "sensor",
+            "capabilities": ["motion"],
+            "state": {"deviceStatus": True},
+        }
+        coord.data["T8900P0000000001"] = {
+            "sn": "T8900P0000000001",
+            "codec": "sensor",
+            "capabilities": ["contact"],
+            "state": {"contact": False},
+        }
+        self.assertEqual(self._online_sns(coord), [SN, INDOOR_SN, "T8910P0000000001"])
 
 
 if __name__ == "__main__":

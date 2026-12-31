@@ -354,6 +354,20 @@ class EufySdkApiClient:
         """Force a 'Last event' image refresh; returns True if a newer image landed."""
         return bool((await self.rpc("event.refresh", sn=sn)).get("changed"))
 
+    async def take_screenshot(self, sn: str, *, view: int = 0) -> int:
+        """
+        Take a fresh still from the camera and keep it as its "Last screen".
+
+        Wakes a battery camera (10-20 s), hence the long timeout. Returns the JPEG size;
+        the image entity follows on the bridge's `lastScreenUpdated` nudge.
+        """
+        selection = {"view": view} if view != 0 else {}
+        return int(
+            (await self.rpc("screen.take", timeout=45, sn=sn, **selection)).get(
+                "bytes", 0
+            )
+        )
+
     async def list_solix_devices(self) -> list[dict[str, Any]]:
         """Return the Anker Solix devices (empty if Solix isn't configured)."""
         # Each: {sn, productCode, name, category, capabilities, values, firmware}.
@@ -466,7 +480,9 @@ class EufySdkApiClient:
         e.g. smart_light `setColor({red,green,blue})` / `setEffect(id)` — controls that
         `set_property` can't reach because they take structured arguments.
         """
-        reply = await self.rpc("device.action", sn=sn, action=action, args=list(args))
+        reply = await self.rpc(
+            "device.action", timeout=45, sn=sn, action=action, args=list(args)
+        )
         return reply.get("result")
 
     async def preset_slots(self, sn: str) -> list[dict[str, Any]]:
@@ -498,8 +514,8 @@ class EufySdkApiClient:
         return reply.get("map")
 
     async def set_property(self, sn: str, name: str, value: Any) -> None:
-        """Write a device property."""
-        await self.rpc("device.set", sn=sn, name=name, value=value)
+        """Write a device property. Outwaits the bridge's 30 s station deadline."""
+        await self.rpc("device.set", timeout=45, sn=sn, name=name, value=value)
 
     async def reboot(self, sn: str) -> None:
         """Reboot a HomeBase (hub-only; it drops offline for a minute or two)."""
